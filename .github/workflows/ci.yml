@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Config / Docker validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate compose files
+        run: cp .env.hml.example .env.hml
+      - name: Docker compose config
+        env:
+          CISNE_BACKEND_DIR: ../../../cisne-backend
+          CISNE_FRONTEND_DIR: ../../../cisne-frontend
+          CISNE_API_DOCKERFILE: Dockerfile
+          CISNE_WEB_DOCKERFILE: Dockerfile
+        run: |
+          docker compose -f docker/compose.yaml config --quiet
+          docker compose -f docker/hml/compose.yaml --env-file .env.hml config --quiet
+          docker compose -f docker/prod/compose.yaml config --quiet
+
+      - name: Shellcheck init scripts (if available)
+        run: |
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck docker/postgres/init/*.sh
+          else
+            echo "shellcheck not installed — skipping"
+          fi
+
+      - name: Infra safety — no SQL migrations in infra repo
+        run: |
+          if find . -path './docker' -prune -o -name '*.sql' -print | grep -q .; then
+            echo "ERROR: .sql migrations must live in cisne-backend only"
+            find . -path './docker' -prune -o -name '*.sql' -print
+            exit 1
+          fi
+          echo "OK: no stray migration files outside docker init"
+
+      - name: Required documentation present
+        run: test -f README.md && test -f .env.example
